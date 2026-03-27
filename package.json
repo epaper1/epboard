@@ -1,0 +1,15 @@
+{
+  "name": "epboard",
+  "version": "1.0.0",
+  "description": "Dynamic daily dashboard — news, weather, calendar — rendered as a 1200x1600 JPEG",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "handlebars": "^4.7.8",
+    "puppeteer": "^23.6.0"
+  }
+}
