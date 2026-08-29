@@ -43,18 +43,24 @@ app.get('/image', async (_req, res) => {
     });
     await page.setContent(html, { waitUntil: 'networkidle0' });
 
-    const screenshot = await page.screenshot({
-      type: 'jpeg',
-      quality: config.image.quality,
+    const format = config.image.format || 'png';
+    const screenshotOpts = {
+      type: format,
       clip: {
         x: 0,
         y: 0,
         width: config.image.width,
         height: config.image.height,
       },
-    });
+    };
+    if (format === 'jpeg') {
+      screenshotOpts.quality = config.image.quality;
+    }
 
-    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': screenshot.length });
+    const screenshot = await page.screenshot(screenshotOpts);
+    const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+
+    res.writeHead(200, { 'Content-Type': mimeType, 'Content-Length': screenshot.length });
     res.end(screenshot);
   } catch (err) {
     console.error('Image generation failed:', err);

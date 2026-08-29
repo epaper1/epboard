@@ -2,11 +2,12 @@ module.exports = {
   // Server
   port: process.env.PORT || 80,
 
-  // Image output dimensions
+  // Image output — 13.3" E6 color e-paper (1200×1600)
   image: {
     width: 1200,
     height: 1600,
-    quality: 90,           // JPEG quality (1-100)
+    format: 'jpeg',         // 'png' (lossless, best for dithering) or 'jpeg'
+    quality: 90,           // JPEG quality (1-100), ignored for PNG
   },
 
   // Sections to render, in order. Each entry is the module name under src/sections/.
