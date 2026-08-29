@@ -21,12 +21,17 @@ npm start          # http://localhost:3000
 
 Edit `config.js` to:
 
+- **Choose the display language** — set `locale` to `zh-CN` for Simplified Chinese or `en-US` for English
+- **Choose news sources** — populate `news.feeds` with RSS URLs; the defaults use China News Service and People's Daily
+- **Cache generated images** — set `image.cacheMinutes` to the number of minutes `/image` should be reused, or `0` to disable caching
 - **Reorder / add / remove sections** — just change the `sections` array
 - **Enable AI news summaries** — set `news.ai.enabled = true` and provide an OpenAI API key via `OPENAI_API_KEY` env var
 - **Add live weather** — get a free key from [OpenWeatherMap](https://openweathermap.org/api) and set `WEATHER_API_KEY` env var
 - **Set calendar events** — populate `calendar.events` or integrate an iCal source
 
 Without API keys, the app runs with sample data so you can preview the layout immediately.
+
+The default configuration is a mainland China profile: Simplified Chinese, Beijing weather in metric units, and Chinese RSS sources. The locale also controls dates, section labels, sample content, AI summary language, and OpenWeatherMap's response language. To restore the original English profile, set `locale: 'en-US'` and replace the feed and weather settings as needed.
 
 ## Adding a New Section
 

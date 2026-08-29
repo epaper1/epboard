@@ -8,7 +8,7 @@
 body {
   width: 1200px;
   min-height: 1600px;
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: 'Microsoft YaHei', 'Noto Sans CJK SC', 'PingFang SC', 'Segoe UI', sans-serif;
   background: #f0f0ec;
   color: #1a1a1a;
   -webkit-font-smoothing: none;
@@ -28,7 +28,7 @@ body {
 .header h1 {
   font-size: 40px;
   font-weight: 700;
-  letter-spacing: -1px;
+  letter-spacing: 0;
   color: #fff;
 }
 

@@ -1,9 +1,10 @@
 const https = require('https');
 const http = require('http');
+const { getLocale, getStrings } = require('../localization');
 
 const template = `
 <div class="section news">
-  <h2>📰 Top Stories</h2>
+  <h2>📰 {{heading}}</h2>
   <div class="news-grid">
     {{#each items}}
     <div class="news-item">
@@ -56,32 +57,66 @@ function extractAttr(xml, tag, attr) {
   return m ? m[1] : '';
 }
 
-function stripCdata(s) {
-  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, '').trim();
+function decodeEntities(value) {
+  return value
+    .replace(/&#x([0-9a-f]+);/gi, (_match, code) => String.fromCodePoint(parseInt(code, 16)))
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCodePoint(parseInt(code, 10)))
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;/gi, "'")
+    .replace(/&amp;/gi, '&');
 }
 
-function parseRSS(xml) {
+function stripCdata(s) {
+  return decodeEntities(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).replace(/<[^>]+>/g, '').trim();
+}
+
+function resolveUrl(value, baseUrl) {
+  if (!value) return '';
+  try {
+    return new URL(value, baseUrl).href;
+  } catch {
+    return '';
+  }
+}
+
+function extractArticleImage(html, articleUrl) {
+  const articleBody = html.match(/<div[^>]+class=["'][^"']*left_zw[^"']*["'][^>]*>([\s\S]*?)<div[^>]+class=["'][^"']*(?:left_bq|left_name|content_bottom)[^"']*["']/i);
+  if (!articleBody) return '';
+  return resolveUrl(extractAttr(articleBody[1], 'img', 'src'), articleUrl);
+}
+
+function parseRSS(xml, feedUrl) {
   const items = extractAllBlocks(xml, 'item');
   return items.map((block) => {
     const title = stripCdata(extractTag(block, 'title'));
-    const description = stripCdata(extractTag(block, 'description'));
+    const rawDescription = extractTag(block, 'description');
+    const descriptionHtml = decodeEntities(rawDescription.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'));
+    const description = stripCdata(rawDescription);
+    const link = stripCdata(extractTag(block, 'link'));
     const image =
-      extractAttr(block, 'media:content', 'url') ||
-      extractAttr(block, 'enclosure', 'url') ||
-      '';
-    return { title, description, image };
+      resolveUrl(extractAttr(block, 'media:content', 'url'), link || feedUrl) ||
+      resolveUrl(extractAttr(block, 'enclosure', 'url'), link || feedUrl) ||
+      resolveUrl(extractAttr(descriptionHtml, 'img', 'src'), link || feedUrl);
+    return { title, description, image, link };
   });
 }
 
 /* ── AI summarisation (optional) ── */
 
-async function summarise(text, aiCfg) {
+async function summarise(text, aiCfg, locale) {
   if (!aiCfg || !aiCfg.enabled || !aiCfg.apiKey) return text.slice(0, 160);
 
   const body = JSON.stringify({
     model: aiCfg.model,
     messages: [
-      { role: 'system', content: 'Summarise the following news snippet in 1-2 concise sentences.' },
+      {
+        role: 'system',
+        content: locale === 'zh-CN'
+          ? '请用简体中文将以下新闻内容概括为一到两句简洁的话。'
+          : 'Summarise the following news snippet in 1-2 concise sentences.',
+      },
       { role: 'user', content: text.slice(0, 1000) },
     ],
     max_tokens: 100,
@@ -123,21 +158,33 @@ async function summarise(text, aiCfg) {
 
 async function getData(config) {
   const cfg = config.news || {};
+  const locale = getLocale(config);
   const feeds = cfg.feeds || [];
   const max = cfg.maxItems || 6;
 
   let allItems = [];
+  const feedItems = [];
 
   // Fetch feeds in parallel
   const results = await Promise.allSettled(feeds.map((url) => fetchUrl(url)));
   for (let i = 0; i < results.length; i++) {
     if (results[i].status === 'fulfilled') {
-      const parsed = parseRSS(results[i].value);
+      const parsed = parseRSS(results[i].value, feeds[i]);
       const sourceName = feeds[i].includes('nytimes') ? 'NYT'
         : feeds[i].includes('bbc') ? 'BBC'
+        : feeds[i].includes('chinanews') ? '中新网'
+        : feeds[i].includes('people.com.cn') ? '人民网'
+        : feeds[i].includes('ithome.com') ? 'IT之家'
         : new URL(feeds[i]).hostname;
       parsed.forEach((p) => (p.source = sourceName));
-      allItems.push(...parsed);
+      feedItems.push(parsed);
+    }
+  }
+
+  const longestFeed = Math.max(0, ...feedItems.map((items) => items.length));
+  for (let itemIndex = 0; itemIndex < longestFeed; itemIndex++) {
+    for (const items of feedItems) {
+      if (items[itemIndex]) allItems.push(items[itemIndex]);
     }
   }
 
@@ -149,25 +196,45 @@ async function getData(config) {
     return true;
   }).slice(0, max);
 
+  await Promise.all(allItems.map(async (item) => {
+    if (item.image || !item.link) return;
+    try {
+      const articleHtml = await fetchUrl(item.link);
+      item.image = extractArticleImage(articleHtml, item.link);
+    } catch {
+      item.image = '';
+    }
+  }));
+
   // If no items fetched (e.g., offline), provide sample data
   if (allItems.length === 0) {
-    allItems = sampleNews();
+    allItems = sampleNews(locale);
   }
 
   // Summarise
   const items = await Promise.all(
     allItems.map(async (it) => ({
       title: it.title,
-      summary: await summarise(it.description || it.title, cfg.ai),
+      summary: await summarise(it.description || it.title, cfg.ai, locale),
       image: it.image || '',
       source: it.source || '',
     })),
   );
 
-  return { items };
+  return { heading: getStrings(config).topStories, items };
 }
 
-function sampleNews() {
+function sampleNews(locale) {
+  if (locale === 'zh-CN') {
+    return [
+      { title: '国内重点项目取得新进展', description: '多个重点项目公布最新进展，相关建设工作正在稳步推进。', image: '', source: '示例' },
+      { title: '科技创新成果加速落地', description: '新一批科技成果进入应用阶段，为产业升级提供支持。', image: '', source: '示例' },
+      { title: '绿色发展计划持续推进', description: '各地进一步完善节能减排措施，推动经济社会绿色转型。', image: '', source: '示例' },
+      { title: '公共服务保障能力提升', description: '多项便民服务措施陆续实施，覆盖教育、医疗和交通领域。', image: '', source: '示例' },
+      { title: '文化活动丰富市民生活', description: '博物馆、图书馆和社区推出多项公益文化活动。', image: '', source: '示例' },
+      { title: '消费市场保持平稳增长', description: '最新数据显示，重点行业消费需求保持活跃。', image: '', source: '示例' },
+    ];
+  }
   return [
     { title: 'Tech Giants Report Record Earnings', description: 'Major technology companies exceeded analyst expectations this quarter with strong growth across cloud and AI divisions.', image: '', source: 'Sample' },
     { title: 'Global Climate Summit Reaches Agreement', description: 'World leaders have signed a landmark accord pledging to reduce emissions by 50% by 2035, a historic breakthrough.', image: '', source: 'Sample' },
